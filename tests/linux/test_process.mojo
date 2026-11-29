@@ -10,7 +10,7 @@ from std.testing import TestSuite, assert_equal, assert_false, assert_true
 
 from linux import Epoll
 from linux.abi import EpollEvent
-from linux.consts import AF_UNIX, EPOLLIN, SIGKILL, SIGTERM, SIGUSR2, SOCK_CLOEXEC, SOCK_STREAM
+from linux.consts import EPOLLIN, O_CLOEXEC, SIGKILL, SIGTERM, SIGUSR2
 from linux.error import ErrorKind
 from linux.fd import OwnedFd
 from linux.fs import read_file
@@ -69,8 +69,12 @@ def test_a_childs_pidfd_is_readable_when_it_ends() raises:
 
 
 def _pair() raises -> Tuple[Int32, Int32]:
+    """A pipe (read end, write end), both CLOEXEC. The child writes to it
+    by path, `/dev/fd/N`: dash's `>&N` takes one digit, and the number is
+    not ours to choose (under load this process has had 10 descriptors
+    open here). A pipe reopens through /proc; a socket does not (ENXIO)."""
     var fds = Array[Int32, 2](fill=-1)
-    var r = sys.socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds)
+    var r = sys.pipe2(fds, O_CLOEXEC)
     assert_equal(r, 0)
     return (fds[0], fds[1])
 
@@ -80,13 +84,13 @@ def test_the_kept_descriptor_and_only_it_survives_execve() raises:
     var mine = OwnedFd(unsafe_from_raw=p[0])
     var theirs = OwnedFd(unsafe_from_raw=p[1])
     var n = String(theirs.raw_fd())
-    var write = _sh("echo hello >&" + n)
+    var write = _sh("echo hello > /dev/fd/" + n)
     assert_true(spawn(write, keep=theirs.raw_fd()).wait().success())
     var buf = List[UInt8](length=64, fill=0)
     var got = sys.read(mine, Span(buf))
     assert_equal(String(from_utf8_lossy=Span(buf)[0:got]), "hello\n")
     # not kept: closed at execve (CLOEXEC), so the shell cannot write to it
-    var again = _sh("echo again >&" + n + " 2>/dev/null")
+    var again = _sh("echo again > /dev/fd/" + n + " 2>/dev/null")
     assert_false(spawn(again).wait().success())
     sys.keep_alive(theirs)
 
@@ -159,7 +163,7 @@ def test_exec_of_this_program_and_environment_edits() raises:
     var p = _pair()
     var mine = OwnedFd(unsafe_from_raw=p[0])
     var theirs = OwnedFd(unsafe_from_raw=p[1])
-    var env = _sh("echo $MOJO_NET_TEST_Y >&" + String(theirs.raw_fd()))
+    var env = _sh("echo $MOJO_NET_TEST_Y > /dev/fd/" + String(theirs.raw_fd()))
     env.set_env("MOJO_NET_TEST_Y", "seen")
     assert_true(spawn(env, keep=theirs.raw_fd()).wait().success())
     var buf = List[UInt8](length=64, fill=0)
