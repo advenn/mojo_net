@@ -143,7 +143,9 @@ def addrs(name):
 
 def evidence(name):
     # on a mismatch: the raw hosts lines naming it, and how glibc orders hosts lookups
-    out = []
+    import os
+    st = os.stat('/etc/hosts')
+    out = ['%s: %d bytes, mode %o, realpath %s' % ('/etc/hosts', st.st_size, st.st_mode, os.path.realpath('/etc/hosts'))]
     with open('/etc/hosts', 'rb') as f:
         out.extend(repr(line) for line in f if name.encode() in line)
     try:
@@ -169,7 +171,7 @@ def test_this_hosts_file_matches_getaddrinfo() raises:
         for ip in got:
             mine.append(String(ip))
         var sorted_mine = String(py=Python.evaluate("lambda xs: ' '.join(sorted(set(xs)))")(mine))
-        assert_equal(sorted_mine, want, name + ": " + String(py=py.evidence(name)))
+        assert_equal(sorted_mine, want, name + " (table of " + String(len(h)) + " names): " + String(py=py.evidence(name)))
         checked += 1
     assert_true(checked > 0)
 
