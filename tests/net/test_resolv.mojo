@@ -126,12 +126,27 @@ def test_hosts_parse_and_lookup() raises:
 comptime _PY = """
 import socket
 
+def is_address(s):
+    # as glibc's hosts parser reads the first field (inet_pton: no zone, no octal)
+    for family in (socket.AF_INET, socket.AF_INET6):
+        try:
+            socket.inet_pton(family, s)
+            return True
+        except OSError:
+            pass
+    return False
+
 def names(path):
+    # the names on the lines glibc takes as entries: an address, then names.
+    # GitHub's x86_64 runners (AWS) have a line of two names and no address
+    # (" ip-10-0-138-54.ec2.internal ip-10-0-138-54"): glibc skips it and
+    # answers from DNS, so it is no hosts entry for either side.
     out = []
     with open(path) as f:
         for line in f:
-            line = line.split('#', 1)[0].split()
-            out.extend(line[1:])
+            fields = line.split('#', 1)[0].split()
+            if len(fields) >= 2 and is_address(fields[0]):
+                out.extend(fields[1:])
     return out
 
 def addrs(name):
