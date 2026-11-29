@@ -140,6 +140,18 @@ def addrs(name):
     except OSError:
         return ''
     return ' '.join(sorted({i[4][0] for i in infos}))
+
+def evidence(name):
+    # on a mismatch: the raw hosts lines naming it, and how glibc orders hosts lookups
+    out = []
+    with open('/etc/hosts', 'rb') as f:
+        out.extend(repr(line) for line in f if name.encode() in line)
+    try:
+        with open('/etc/nsswitch.conf') as f:
+            out.extend(line.strip() for line in f if line.startswith('hosts'))
+    except OSError:
+        pass
+    return ' ; '.join(out)
 """
 
 
@@ -157,7 +169,7 @@ def test_this_hosts_file_matches_getaddrinfo() raises:
         for ip in got:
             mine.append(String(ip))
         var sorted_mine = String(py=Python.evaluate("lambda xs: ' '.join(sorted(set(xs)))")(mine))
-        assert_equal(sorted_mine, want, name)
+        assert_equal(sorted_mine, want, name + ": " + String(py=py.evidence(name)))
         checked += 1
     assert_true(checked > 0)
 
